@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 170 25% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 170 25% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 170 25% 12%;
+    --primary: 160 84% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 200 90% 45%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 160 20% 96%;
+    --muted-foreground: 170 15% 40%;
+    --accent: 160 60% 94%;
+    --accent-foreground: 160 84% 25%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 160 20% 90%;
+    --input: 160 20% 90%;
+    --ring: 160 84% 30%;
+    --radius: 0.75rem;
+    --chart-1: 160 84% 30%;
+    --chart-2: 200 90% 45%;
+    --chart-3: 180 60% 40%;
+    --chart-4: 140 50% 50%;
+    --chart-5: 220 70% 50%;
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-inter), system-ui, sans-serif;
+  }
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-playfair), Georgia, serif;
+  }
+  html { scroll-behavior: smooth; }
+}
+
+@layer utilities {
+  .bg-hero-gradient {
+    background: radial-gradient(ellipse at top left, rgba(5,150,105,0.12), transparent 55%),
+                radial-gradient(ellipse at bottom right, rgba(14,165,233,0.10), transparent 55%),
+                linear-gradient(180deg, #f7fbf9 0%, #ffffff 60%);
+  }
+  .bg-soft-mesh {
+    background-image:
+      radial-gradient(at 10% 10%, rgba(5,150,105,0.08), transparent 40%),
+      radial-gradient(at 90% 20%, rgba(14,165,233,0.08), transparent 40%),
+      radial-gradient(at 50% 90%, rgba(5,150,105,0.06), transparent 40%);
+  }
+  .glass {
+    background: rgba(255,255,255,0.65);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .text-gradient {
+    background: linear-gradient(90deg, #047857 0%, #0284c7 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .shadow-soft {
+    box-shadow: 0 10px 40px -12px rgba(5, 95, 70, 0.18);
+  }
+  .animate-float {
+    animation: float 6s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) }
+    50% { transform: translateY(-10px) }
+  }
+}
