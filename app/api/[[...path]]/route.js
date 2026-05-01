@@ -85,6 +85,129 @@ export async function GET(request, { params }) {
     return cors(NextResponse.json({ ok: requireAdmin(request) }))
   }
 
+  // GET /api/admin/analytics -- dashboard data
+  if (route === 'admin/analytics') {
+    if (!requireAdmin(request)) {
+      return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+    try {
+      const db = await getDb()
+      const today = new Date()
+      const todayStr = today.toISOString().slice(0, 10)
+      const last14 = []
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(today); d.setDate(today.getDate() - i)
+        last14.push(d.toISOString().slice(0, 10))
+      }
+
+      const [leads, bookings, chats] = await Promise.all([
+        db.collection('leads').find({}).toArray(),
+        db.collection('bookings').find({}).toArray(),
+        db.collection('chat_messages').find({ role: 'user' }).toArray(),
+      ])
+
+      // Daily booking series
+      const bookingByDate = {}
+      const leadByDate = {}
+      const chatByDate = {}
+      last14.forEach((d) => { bookingByDate[d] = 0; leadByDate[d] = 0; chatByDate[d] = 0 })
+      bookings.forEach((b) => {
+        const d = (b.createdAt || '').slice(0, 10)
+        if (d in bookingByDate) bookingByDate[d]++
+      })
+      leads.forEach((l) => {
+        const d = (l.createdAt || '').slice(0, 10)
+        if (d in leadByDate) leadByDate[d]++
+      })
+      chats.forEach((c) => {
+        const d = (c.createdAt || '').slice(0, 10)
+        if (d in chatByDate) chatByDate[d]++
+      })
+      const daily = last14.map((d) => ({
+        date: d,
+        label: new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        bookings: bookingByDate[d],
+        leads: leadByDate[d],
+        chats: chatByDate[d],
+      }))
+
+      // Source breakdown
+      const sourceCount = {}
+      leads.forEach((l) => {
+        const k = l.source || 'direct'
+        sourceCount[k] = (sourceCount[k] || 0) + 1
+      })
+      const sources = Object.entries(sourceCount).map(([name, value]) => ({ name, value }))
+
+      // Doctor breakdown (bookings)
+      const doctorCount = {}
+      bookings.forEach((b) => {
+        const k = b.doctorName || 'Unassigned'
+        doctorCount[k] = (doctorCount[k] || 0) + 1
+      })
+      const doctors = Object.entries(doctorCount).map(([name, value]) => ({ name, value }))
+
+      // Tag breakdown (leads)
+      const tagCount = {}
+      leads.forEach((l) => {
+        const k = l.tag || 'new'
+        tagCount[k] = (tagCount[k] || 0) + 1
+      })
+      const tags = Object.entries(tagCount).map(([name, value]) => ({ name, value }))
+
+      // Status breakdown (bookings)
+      const statusCount = {}
+      bookings.forEach((b) => {
+        const k = b.status || 'pending'
+        statusCount[k] = (statusCount[k] || 0) + 1
+      })
+      const statuses = Object.entries(statusCount).map(([name, value]) => ({ name, value }))
+
+      // Totals
+      const todaysBookings = bookings.filter((b) => b.date === todayStr).length
+      const upcoming = bookings.filter((b) =>
+        b.date >= todayStr && ['pending', 'confirmed'].includes(b.status)
+      ).length
+      const last7BookingsCount = daily.slice(-7).reduce((s, x) => s + x.bookings, 0)
+      const prev7BookingsCount = daily.slice(0, 7).reduce((s, x) => s + x.bookings, 0)
+      const trend7 =
+        prev7BookingsCount === 0
+          ? (last7BookingsCount > 0 ? 100 : 0)
+          : Math.round(((last7BookingsCount - prev7BookingsCount) / prev7BookingsCount) * 100)
+      const conversion =
+        leads.length === 0 ? 0 : Math.round((bookings.length / leads.length) * 100)
+      const recentBookings = bookings
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .slice(0, 5)
+        .map(({ _id, ...r }) => r)
+      const recentLeads = leads
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .slice(0, 5)
+        .map(({ _id, ...r }) => r)
+
+      return cors(NextResponse.json({
+        totals: {
+          leads: leads.length,
+          bookings: bookings.length,
+          todaysBookings,
+          upcoming,
+          chats: chats.length,
+          conversion,
+          trend7,
+        },
+        daily,
+        sources,
+        doctors,
+        tags,
+        statuses,
+        recentBookings,
+        recentLeads,
+      }))
+    } catch (e) {
+      return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+    }
+  }
+
   // GET /api/leads -- admin only
   if (route === 'leads') {
     if (!requireAdmin(request)) {
