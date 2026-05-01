@@ -29,7 +29,7 @@ export default function Hero() {
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row gap-3">
-            <Link href="/contact">
+            <Link href="/book">
               <Button size="lg" className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-soft h-12 px-6 text-base">
                 <Calendar className="h-5 w-5 mr-2" /> Book Appointment
               </Button>

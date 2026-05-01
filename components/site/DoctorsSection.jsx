@@ -72,7 +72,7 @@ export default function DoctorsSection({ detailed = false }) {
                   )}
 
                   <div className="mt-6 flex gap-2">
-                    <Link href="/contact" className="flex-1">
+                    <Link href="/book" className="flex-1">
                       <Button className="w-full bg-emerald-700 hover:bg-emerald-800 text-white">
                         <Calendar className="h-4 w-4 mr-2" /> Book Consultation
                       </Button>

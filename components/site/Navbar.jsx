@@ -64,7 +64,7 @@ export default function Navbar() {
               <MessageCircle className="h-4 w-4 mr-2" /> WhatsApp
             </Button>
           </a>
-          <Link href="/contact">
+          <Link href="/book">
             <Button className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-soft">
               <Calendar className="h-4 w-4 mr-2" /> Book Appointment
             </Button>
@@ -101,7 +101,7 @@ export default function Navbar() {
                   <MessageCircle className="h-4 w-4 mr-2" /> WhatsApp
                 </Button>
               </a>
-              <Link href="/contact" onClick={() => setOpen(false)} className="flex-1">
+              <Link href="/book" onClick={() => setOpen(false)} className="flex-1">
                 <Button className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white">
                   <Calendar className="h-4 w-4 mr-2" /> Book
                 </Button>
