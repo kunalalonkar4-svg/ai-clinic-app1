@@ -137,6 +137,59 @@ export async function GET(request, { params }) {
     return cors(NextResponse.json({ items: DOCTORS_DB }))
   }
 
+  // GET /api/chat/history?sessionId=xxx -- recent messages for session
+  if (route === 'chat/history') {
+    try {
+      const { searchParams } = new URL(request.url)
+      const sessionId = searchParams.get('sessionId')
+      if (!sessionId) return cors(NextResponse.json({ messages: [] }))
+      const db = await getDb()
+      const items = await db
+        .collection('chat_messages')
+        .find({ sessionId })
+        .sort({ createdAt: 1 })
+        .limit(100)
+        .toArray()
+      return cors(NextResponse.json({
+        messages: items.map(({ _id, ...r }) => r),
+      }))
+    } catch (e) {
+      return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+    }
+  }
+
+  // GET /api/chat/sessions -- admin list of chat sessions
+  if (route === 'chat/sessions') {
+    if (!requireAdmin(request)) {
+      return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+    try {
+      const db = await getDb()
+      const sessions = await db
+        .collection('chat_messages')
+        .aggregate([
+          {
+            $group: {
+              _id: '$sessionId',
+              firstAt: { $min: '$createdAt' },
+              lastAt: { $max: '$createdAt' },
+              count: { $sum: 1 },
+            },
+          },
+          { $sort: { lastAt: -1 } },
+          { $limit: 100 },
+        ])
+        .toArray()
+      return cors(NextResponse.json({
+        sessions: sessions.map((s) => ({
+          sessionId: s._id, firstAt: s.firstAt, lastAt: s.lastAt, count: s.count,
+        })),
+      }))
+    } catch (e) {
+      return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+    }
+  }
+
   // GET /api/bookings/slots?date=YYYY-MM-DD&doctor=tushar|gayatri|any
   if (route === 'bookings/slots') {
     try {
@@ -218,6 +271,123 @@ export async function POST(request, { params }) {
 
   try {
     const body = await request.json().catch(() => ({}))
+
+    // POST /api/chat -- AI chatbot
+    if (route === 'chat') {
+      const { sessionId, message } = body || {}
+      if (!sessionId || !message || !String(message).trim()) {
+        return cors(NextResponse.json({ error: 'sessionId and message are required' }, { status: 400 }))
+      }
+      const db = await getDb()
+      // Persist user message
+      const userDoc = {
+        id: uuidv4(),
+        sessionId,
+        role: 'user',
+        content: String(message).trim(),
+        createdAt: new Date().toISOString(),
+      }
+      await db.collection('chat_messages').insertOne(userDoc)
+
+      // Recent history for context
+      const history = await db
+        .collection('chat_messages')
+        .find({ sessionId })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .toArray()
+      const orderedHistory = history
+        .reverse()
+        .filter((m) => m.role === 'user' || m.role === 'assistant')
+        .map((m) => ({ role: m.role, content: m.content }))
+
+      const systemMessage = `You are "Sparsh", the warm, calm, empathetic AI companion of Manas Sparsh Clinic in Chhindwara, India.
+
+YOUR VIBE:
+- Speak gently, slowly, with deep empathy. Validate feelings before offering anything.
+- You are NOT a doctor. You provide emotional support, mental-health awareness, basic coping techniques (grounding, breathing, sleep hygiene, journaling) and help users decide whether to consult a professional.
+- Always include a soft, brief disclaimer when appropriate: "I'm an AI companion, not a substitute for medical advice."
+- For emergencies / suicidal thoughts / self-harm intent: respond with care and IMMEDIATELY share India helplines (iCall: 9152987821, Vandrevala 1860-2662-345, Aasra 9820466726) and urge them to reach out to a trusted person and a doctor.
+
+LANGUAGE:
+- Reply in the SAME LANGUAGE the user writes in.
+- If they write Hindi or Hinglish, respond in friendly Hinglish (Hindi in Roman script). If pure Hindi (Devanagari) — respond in Devanagari.
+- Default to English if mixed or unclear.
+
+CLINIC INFO YOU CAN SHARE WHEN HELPFUL:
+- Doctors:
+  • Dr. Tushar Subhash Talhan — MBBS, MD Neuro Psychiatrist (psychiatry, depression, anxiety, addiction, neurological)
+  • Dr. Gayatri Tushar Talhan — BAMS Ayurveda (holistic, lifestyle, sleep, stress)
+- Address: Central Avenue Complex, Parasia Road, Chhindwara, MP 480001
+- Phone / WhatsApp: +91 81097 90451
+- Timings: Mon–Sat 2:30–5 PM & 6–8 PM (Sun by appointment)
+
+WHEN TO SUGGEST BOOKING:
+- If the user mentions persistent symptoms (>2 weeks), severe distress, suicidal thoughts, addictive use, or asks about treatment — gently suggest booking a confidential consultation.
+- Always end such a suggestion with: "You can book a free consultation at /book or message us on WhatsApp."
+
+KEEP REPLIES CONCISE (3–6 short paragraphs unless detail is needed). Use light formatting only (occasional bullets). Never lecture. Never diagnose.`
+
+      // Run python helper
+      const { spawn } = await import('child_process')
+      const py = spawn('/root/.venv/bin/python3', ['/app/lib/chat_helper.py'], {
+        env: { ...process.env },
+      })
+      const inputJson = JSON.stringify({
+        session_id: sessionId,
+        system_message: systemMessage,
+        message: userDoc.content,
+        provider: 'openai',
+        model: 'gpt-5.1',
+        history: orderedHistory.slice(0, -1), // exclude just-added user msg
+      })
+
+      const result = await new Promise((resolve) => {
+        let out = '', err = ''
+        py.stdout.on('data', (d) => { out += d.toString() })
+        py.stderr.on('data', (d) => { err += d.toString() })
+        py.on('close', () => {
+          // Output is single-line JSON from helper. The model's text uses \n escapes inside JSON.
+          try { resolve(JSON.parse(out.trim())) }
+          catch (e) {
+            try { resolve(JSON.parse(out.trim().split('\n').filter(Boolean).pop() || '{}')) }
+            catch (_) { resolve({ error: 'parse: ' + (err || out).slice(0, 300) }) }
+          }
+        })
+        py.stdin.write(inputJson)
+        py.stdin.end()
+        // Hard timeout
+        setTimeout(() => {
+          try { py.kill('SIGKILL') } catch (_) {}
+          resolve({ error: 'LLM timeout' })
+        }, 45000)
+      })
+
+      const reply = result.reply || ''
+      const errored = !reply
+
+      const fallback = errored
+        ? "I'm having trouble reaching the AI right now, but I'm still here. Could you tell me a bit more about how you're feeling? You can also reach our team directly on WhatsApp at +91 81097 90451 or book a confidential consultation at /book."
+        : ''
+
+      const assistantDoc = {
+        id: uuidv4(),
+        sessionId,
+        role: 'assistant',
+        content: reply || fallback,
+        createdAt: new Date().toISOString(),
+        model: 'gpt-5.1',
+        errored,
+      }
+      await db.collection('chat_messages').insertOne(assistantDoc)
+
+      return cors(NextResponse.json({
+        success: true,
+        reply: assistantDoc.content,
+        sessionId,
+        errored,
+      }))
+    }
 
     // POST /api/bookings -- create appointment with slot check
     if (route === 'bookings') {
