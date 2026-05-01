@@ -85,6 +85,88 @@ export async function GET(request, { params }) {
     return cors(NextResponse.json({ ok: requireAdmin(request) }))
   }
 
+  // GET /api/patients/:phone -- admin: full history of a patient
+  if (parts[0] === 'patients' && parts[1]) {
+    if (!requireAdmin(request)) {
+      return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+    try {
+      const phone = decodeURIComponent(parts[1])
+      const db = await getDb()
+      const [bookings, leads, notes] = await Promise.all([
+        db.collection('bookings').find({ phone }).sort({ date: -1 }).toArray(),
+        db.collection('leads').find({ phone }).sort({ createdAt: -1 }).toArray(),
+        db.collection('patient_notes').find({ phone }).sort({ createdAt: -1 }).toArray(),
+      ])
+      const profile = bookings[0] || leads[0] || null
+      return cors(NextResponse.json({
+        phone,
+        profile: profile ? { name: profile.name, email: profile.email || '' } : null,
+        bookings: bookings.map(({ _id, ...r }) => r),
+        leads: leads.map(({ _id, ...r }) => r),
+        notes: notes.map(({ _id, ...r }) => r),
+      }))
+    } catch (e) {
+      return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+    }
+  }
+
+  // GET /api/patients -- admin: list of unique patients with summary
+  if (route === 'patients') {
+    if (!requireAdmin(request)) {
+      return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+    try {
+      const db = await getDb()
+      const agg = await db.collection('leads').aggregate([
+        {
+          $group: {
+            _id: '$phone',
+            name: { $last: '$name' },
+            email: { $last: '$email' },
+            tag: { $last: '$tag' },
+            score: { $last: '$score' },
+            scoreLabel: { $last: '$scoreLabel' },
+            lastSource: { $last: '$source' },
+            lastAt: { $max: '$createdAt' },
+            firstAt: { $min: '$createdAt' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { lastAt: -1 } },
+        { $limit: 200 },
+      ]).toArray()
+
+      // attach booking counts
+      const phones = agg.map((a) => a._id)
+      const bookings = await db.collection('bookings')
+        .find({ phone: { $in: phones } })
+        .toArray()
+      const bookingsByPhone = {}
+      bookings.forEach((b) => {
+        bookingsByPhone[b.phone] = (bookingsByPhone[b.phone] || 0) + 1
+      })
+
+      return cors(NextResponse.json({
+        items: agg.map((a) => ({
+          phone: a._id,
+          name: a.name,
+          email: a.email,
+          tag: a.tag,
+          score: a.score,
+          scoreLabel: a.scoreLabel,
+          lastSource: a.lastSource,
+          lastAt: a.lastAt,
+          firstAt: a.firstAt,
+          leadCount: a.count,
+          bookingCount: bookingsByPhone[a._id] || 0,
+        })),
+      }))
+    } catch (e) {
+      return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+    }
+  }
+
   // GET /api/admin/analytics -- dashboard data
   if (route === 'admin/analytics') {
     if (!requireAdmin(request)) {
@@ -395,6 +477,155 @@ export async function POST(request, { params }) {
   try {
     const body = await request.json().catch(() => ({}))
 
+    // POST /api/emergency -- log emergency button click (no auth)
+    if (route === 'emergency') {
+      const db = await getDb()
+      const doc = {
+        id: uuidv4(),
+        name: String(body.name || '').trim(),
+        phone: String(body.phone || '').trim(),
+        message: String(body.message || '').trim(),
+        createdAt: new Date().toISOString(),
+        userAgent: request.headers.get('user-agent') || '',
+      }
+      await db.collection('emergencies').insertOne(doc)
+      // Also log as a high-priority lead
+      if (doc.name && doc.phone) {
+        await db.collection('leads').insertOne({
+          id: uuidv4(),
+          name: doc.name, phone: doc.phone, email: '',
+          service: 'EMERGENCY',
+          message: doc.message || 'Emergency button clicked - urgent attention needed',
+          tag: 'new',
+          source: 'whatsapp-button',
+          score: 100,
+          scoreLabel: 'hot',
+          isEmergency: true,
+          createdAt: doc.createdAt,
+          notes: '🚨 EMERGENCY ALERT — patient asked for urgent help',
+        })
+      }
+      return cors(NextResponse.json({
+        success: true,
+        helplines: [
+          { name: 'iCall (TISS)', phone: '+919152987821', hours: 'Mon-Sat, 8 AM - 10 PM' },
+          { name: 'Vandrevala Foundation', phone: '+918602662345', hours: '24/7' },
+          { name: 'Aasra', phone: '+919820466726', hours: '24/7' },
+          { name: 'Manas Sparsh Clinic', phone: '+918109790451', hours: 'Mon-Sat 2:30-5 PM & 6-8 PM' },
+        ],
+      }))
+    }
+
+    // POST /api/patients/:phone/notes -- admin: add a doctor note
+    if (parts[0] === 'patients' && parts[1] && parts[2] === 'notes') {
+      if (!requireAdmin(request)) {
+        return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      }
+      const phone = decodeURIComponent(parts[1])
+      const { author = 'Doctor', text = '' } = body || {}
+      if (!text.trim()) {
+        return cors(NextResponse.json({ error: 'note text required' }, { status: 400 }))
+      }
+      const db = await getDb()
+      const doc = {
+        id: uuidv4(),
+        phone,
+        author: String(author).trim(),
+        text: String(text).trim(),
+        createdAt: new Date().toISOString(),
+      }
+      await db.collection('patient_notes').insertOne(doc)
+      return cors(NextResponse.json({ success: true, note: doc }))
+    }
+
+    // POST /api/leads/:id/score -- AI lead scoring (admin)
+    if (parts[0] === 'leads' && parts[1] && parts[2] === 'score') {
+      if (!requireAdmin(request)) {
+        return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      }
+      try {
+        const id = parts[1]
+        const db = await getDb()
+        const lead = await db.collection('leads').findOne({ id })
+        if (!lead) return cors(NextResponse.json({ error: 'Not found' }, { status: 404 }))
+
+        // Score using Python helper + LLM
+        const { spawn } = await import('child_process')
+        const py = spawn('/root/.venv/bin/python3', ['/app/lib/chat_helper.py'], { env: { ...process.env } })
+        const sysPrompt = `You are a clinic lead-scoring assistant. Given a patient lead's text, return STRICT JSON: {"score": 0-100, "label": "hot"|"warm"|"cold", "reason": "short reason"}.
+Scoring guidance:
+- hot (75-100): mentions urgent symptoms, suicidal/self-harm thoughts, severe distress, asking for immediate appointment, repeated contact (follow-up), addiction crisis, emergency.
+- warm (40-74): mentions persistent symptoms (sleep, anxiety, depression) but no urgency, asking general questions, considering booking.
+- cold (0-39): vague enquiry, just exploring info, no symptoms shared.
+Return ONLY JSON, nothing else.`
+        const payload = JSON.stringify({
+          session_id: 'score-' + id,
+          system_message: sysPrompt,
+          message: `Lead details:
+Name: ${lead.name}
+Source: ${lead.source}
+Tag: ${lead.tag}
+Service: ${lead.service || 'n/a'}
+Preferred time: ${lead.preferredTime || 'n/a'}
+Message: ${lead.message || '(no message)'}
+${lead.isEmergency ? 'IS EMERGENCY: yes' : ''}`,
+          provider: 'openai',
+          model: 'gpt-5.1',
+          history: [],
+        })
+
+        const result = await new Promise((resolve) => {
+          let out = '', err = ''
+          py.stdout.on('data', (d) => { out += d.toString() })
+          py.stderr.on('data', (d) => { err += d.toString() })
+          py.on('close', () => {
+            try { resolve(JSON.parse(out.trim())) }
+            catch (_) { resolve({ error: 'parse: ' + (err || out).slice(0, 200) }) }
+          })
+          py.stdin.write(payload)
+          py.stdin.end()
+          setTimeout(() => { try { py.kill('SIGKILL') } catch (_) {}; resolve({ error: 'timeout' }) }, 30000)
+        })
+
+        let score = 50, label = 'warm', reason = 'auto'
+        if (result.reply) {
+          // Extract JSON from reply
+          const m = result.reply.match(/\{[\s\S]*\}/)
+          if (m) {
+            try {
+              const parsed = JSON.parse(m[0])
+              if (typeof parsed.score === 'number') score = Math.max(0, Math.min(100, parsed.score))
+              if (parsed.label) label = String(parsed.label).toLowerCase()
+              if (parsed.reason) reason = String(parsed.reason)
+            } catch (_) {}
+          }
+        }
+        if (lead.isEmergency) { score = 100; label = 'hot'; reason = 'Emergency request' }
+
+        await db.collection('leads').updateOne(
+          { id },
+          { $set: { score, scoreLabel: label, scoreReason: reason, scoredAt: new Date().toISOString() } }
+        )
+        return cors(NextResponse.json({ success: true, score, label, reason }))
+      } catch (e) {
+        return cors(NextResponse.json({ error: e.message }, { status: 500 }))
+      }
+    }
+
+    // POST /api/bookings/:id/reminder -- mark reminder sent (admin)
+    if (parts[0] === 'bookings' && parts[1] && parts[2] === 'reminder') {
+      if (!requireAdmin(request)) {
+        return cors(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      }
+      const id = parts[1]
+      const db = await getDb()
+      await db.collection('bookings').updateOne(
+        { id },
+        { $set: { reminderSent: true, reminderSentAt: new Date().toISOString() } }
+      )
+      return cors(NextResponse.json({ success: true }))
+    }
+
     // POST /api/chat -- AI chatbot
     if (route === 'chat') {
       const { sessionId, message } = body || {}
@@ -580,6 +811,14 @@ KEEP REPLIES CONCISE (3–6 short paragraphs unless detail is needed). Use light
         slot,
         slotLabel: formatSlot12h(slot),
         status: 'pending',
+        // Online consultation room (Jitsi - free, anonymous)
+        videoRoom: `manas-sparsh-${chosenDoctorId}-${date.replace(/-/g, '')}-${slot.replace(':', '')}-${Math.random().toString(36).slice(2, 8)}`,
+        videoProvider: 'jitsi',
+        // Reminder tracking
+        reminderSent: false,
+        // Payment fields (placeholder for Razorpay)
+        paymentStatus: 'unpaid',
+        amount: chosenDoctorId === 'tushar' ? 500 : 400,
         createdAt: new Date().toISOString(),
       }
       await db.collection('bookings').insertOne(doc)

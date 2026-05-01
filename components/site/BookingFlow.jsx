@@ -404,7 +404,14 @@ export default function BookingFlow() {
                 </div>
               </div>
 
-              <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+              <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center flex-wrap">
+                {result.videoRoom && (
+                  <a href={`https://meet.jit.si/${result.videoRoom}`} target="_blank" rel="noreferrer">
+                    <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white">
+                      🎥 Online Consultation Link
+                    </Button>
+                  </a>
+                )}
                 <a href={waLink(
                   `Hello Manas Sparsh Clinic, I just booked an appointment.\nRef: ${result.bookingRef}\nName: ${form.name}\nDoctor: ${result.doctorName}\nDate: ${result.date} ${result.slotLabel}`
                 )} target="_blank" rel="noreferrer">

@@ -10,13 +10,14 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   LayoutDashboard, Calendar, Users, MessageSquare, LogIn, Lock,
-  LogOut, RefreshCw, Bot,
+  LogOut, RefreshCw, Bot, User,
 } from 'lucide-react'
 
 const MENU = [
   { href: '/admin',          label: 'Overview',     icon: LayoutDashboard },
   { href: '/admin/bookings', label: 'Bookings',     icon: Calendar },
   { href: '/admin/leads',    label: 'Leads',        icon: Users },
+  { href: '/admin/patients', label: 'Patients',     icon: User },
   { href: '/admin/chats',    label: 'AI Chats',     icon: Bot },
 ]
 

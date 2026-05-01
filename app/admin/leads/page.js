@@ -12,8 +12,15 @@ import {
 import { toast } from 'sonner'
 import {
   Phone, MessageCircle, Search, Users, UserPlus, RotateCw,
-  CheckCircle2, XCircle, Send, Trash2, Calendar, Download,
+  CheckCircle2, XCircle, Send, Trash2, Calendar, Download, Sparkles,
+  Flame, Snowflake, Cloud,
 } from 'lucide-react'
+
+const SCORE_META = {
+  hot:  { label: 'Hot',  cls: 'bg-red-100 text-red-700 border-red-200',     icon: Flame },
+  warm: { label: 'Warm', cls: 'bg-amber-100 text-amber-800 border-amber-200', icon: Cloud },
+  cold: { label: 'Cold', cls: 'bg-sky-100 text-sky-800 border-sky-200',     icon: Snowflake },
+}
 
 const TAG_META = {
   new:         { label: 'New',        cls: 'bg-blue-100 text-blue-800 border-blue-200' },
@@ -87,6 +94,37 @@ function LeadsContent({ adminKey }) {
       setLeads((p) => p.filter((l) => l.id !== id))
       toast.success('Deleted')
     } catch (e) { toast.error(e.message) }
+  }
+
+  async function scoreLead(id) {
+    setLeads((p) => p.map((l) => l.id === id ? { ...l, scoring: true } : l))
+    try {
+      const r = await fetch(`/api/leads/${id}/score`, {
+        method: 'POST', headers: { 'x-admin-key': adminKey },
+      })
+      const d = await r.json()
+      if (!r.ok) throw new Error(d.error || 'Failed')
+      setLeads((p) => p.map((l) => l.id === id ? {
+        ...l, scoring: false, score: d.score, scoreLabel: d.label, scoreReason: d.reason,
+      } : l))
+      toast.success(`Scored: ${d.label.toUpperCase()} (${d.score})`)
+    } catch (e) {
+      setLeads((p) => p.map((l) => l.id === id ? { ...l, scoring: false } : l))
+      toast.error(e.message)
+    }
+  }
+
+  async function scoreAll() {
+    const unscored = leads.filter((l) => !l.scoreLabel)
+    if (!unscored.length) {
+      toast('All leads already scored.')
+      return
+    }
+    toast.info(`Scoring ${unscored.length} leads...`)
+    for (const l of unscored.slice(0, 10)) {
+      await scoreLead(l.id)
+    }
+    toast.success(`Done. Use again to score more.`)
   }
 
   const filtered = useMemo(() => {
@@ -184,6 +222,9 @@ function LeadsContent({ adminKey }) {
               >{f === 'all' ? `All (${leads.length})` : TAG_META[f]?.label || f}</button>
             ))}
           </div>
+          <Button onClick={scoreAll} variant="outline" size="sm" className="border-amber-200 text-amber-700">
+            <Sparkles className="h-4 w-4 mr-1.5" /> Score with AI
+          </Button>
           <Button onClick={exportCsv} variant="outline" size="sm" className="border-emerald-200">
             <Download className="h-4 w-4 mr-1.5" /> CSV
           </Button>
@@ -224,6 +265,18 @@ function LeadsContent({ adminKey }) {
                           </div>
                         </div>
                         <Badge className={`${meta.cls} border`}>{meta.label}</Badge>
+                        {lead.scoreLabel && SCORE_META[lead.scoreLabel] && (
+                          <Badge className={`${SCORE_META[lead.scoreLabel].cls} border gap-1`}>
+                            {(() => {
+                              const Icon = SCORE_META[lead.scoreLabel].icon
+                              return <Icon className="h-3 w-3" />
+                            })()}
+                            {SCORE_META[lead.scoreLabel].label} · {lead.score}
+                          </Badge>
+                        )}
+                        {lead.isEmergency && (
+                          <Badge className="bg-red-600 text-white">🚨 EMERGENCY</Badge>
+                        )}
                         <Badge variant="outline" className="border-emerald-200 text-emerald-700">
                           {SOURCE_META[lead.source] || lead.source}
                         </Badge>
@@ -258,6 +311,13 @@ function LeadsContent({ adminKey }) {
                     </div>
 
                     <div className="flex md:flex-col gap-2 md:items-stretch">
+                      <Button size="sm" variant="outline"
+                        className="border-amber-200 text-amber-700 hover:bg-amber-50"
+                        disabled={lead.scoring}
+                        onClick={() => scoreLead(lead.id)}>
+                        <Sparkles className={`h-4 w-4 mr-1.5 ${lead.scoring ? 'animate-spin' : ''}`} />
+                        {lead.scoring ? 'Scoring...' : (lead.scoreLabel ? 'Re-score' : 'Score')}
+                      </Button>
                       <a
                         href={`https://wa.me/${(lead.phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
                           `Hello ${lead.name}, this is Manas Sparsh Clinic. Thank you for reaching out!`

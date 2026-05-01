@@ -2,6 +2,7 @@ import Navbar from '@/components/site/Navbar'
 import Footer from '@/components/site/Footer'
 import FloatingCTA from '@/components/site/FloatingCTA'
 import ChatBot from '@/components/site/ChatBot'
+import EmergencyButton from '@/components/site/EmergencyButton'
 import { Toaster } from 'sonner'
 
 export default function SiteLayout({ children }) {
@@ -13,6 +14,7 @@ export default function SiteLayout({ children }) {
       <Footer />
       <ChatBot />
       <FloatingCTA />
+      <EmergencyButton />
     </>
   )
 }

@@ -274,6 +274,16 @@ function BookingsContent({ adminKey }) {
                     </div>
 
                     <div className="flex md:flex-col gap-2 md:min-w-[170px]">
+                      {b.videoRoom && (
+                        <a
+                          href={`https://meet.jit.si/${b.videoRoom}`}
+                          target="_blank" rel="noreferrer" className="flex-1"
+                        >
+                          <Button size="sm" variant="outline" className="w-full border-blue-200 text-blue-700 hover:bg-blue-50">
+                            🎥 Video
+                          </Button>
+                        </a>
+                      )}
                       <a
                         href={`https://wa.me/${(b.phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
                           `Hello ${b.name}, this is Manas Sparsh Clinic. Your appointment with ${b.doctorName} on ${b.date} at ${b.slotLabel} is confirmed. Ref: ${b.bookingRef}.`
@@ -282,6 +292,23 @@ function BookingsContent({ adminKey }) {
                       >
                         <Button size="sm" className="w-full bg-green-600 hover:bg-green-700 text-white">
                           <MessageCircle className="h-4 w-4 mr-1.5" /> WhatsApp
+                        </Button>
+                      </a>
+                      <a
+                        href={`https://wa.me/${(b.phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                          `Hi ${b.name}, gentle reminder of your appointment at Manas Sparsh Clinic with ${b.doctorName} on ${b.date} at ${b.slotLabel}. Ref: ${b.bookingRef}. ${b.videoRoom ? 'Video link: https://meet.jit.si/' + b.videoRoom : ''} See you soon!`
+                        )}`}
+                        target="_blank" rel="noreferrer" className="flex-1"
+                        onClick={() => {
+                          fetch(`/api/bookings/${b.id}/reminder`, {
+                            method: 'POST', headers: { 'x-admin-key': adminKey },
+                          }).then(() => {
+                            setItems((p) => p.map((x) => x.id === b.id ? { ...x, reminderSent: true } : x))
+                          })
+                        }}
+                      >
+                        <Button size="sm" variant="outline" className={`w-full ${b.reminderSent ? 'border-emerald-300 text-emerald-700 bg-emerald-50' : 'border-amber-200 text-amber-700'}`}>
+                          🔔 {b.reminderSent ? 'Reminded' : 'Remind'}
                         </Button>
                       </a>
                       <a href={`tel:${b.phone}`} className="flex-1">
