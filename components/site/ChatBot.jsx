@@ -187,10 +187,10 @@ export default function ChatBot() {
         aria-label="Chat with AI"
         className="fixed bottom-24 right-5 z-40 group"
       >
-        <span className="absolute inset-0 rounded-full bg-emerald-500 animate-ping opacity-25" />
-        <span className="relative flex items-center gap-2 bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white pl-3.5 pr-4 py-3 md:py-3.5 rounded-full shadow-2xl shadow-emerald-500/40 transition-all group-hover:scale-105">
-          <Sparkles className="h-5 w-5 md:h-6 md:w-6" strokeWidth={2.2} />
-          <span className="hidden sm:inline font-semibold text-sm">AI Support</span>
+        <span className="absolute inset-0 rounded-full bg-emerald-500 animate-ping opacity-30" />
+        <span className="relative flex items-center gap-2 bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white pl-4 pr-5 py-3.5 md:py-4 rounded-full shadow-2xl shadow-emerald-500/50 transition-all group-hover:scale-105 ring-2 ring-white/40">
+          <Sparkles className="h-6 w-6 md:h-7 md:w-7" strokeWidth={2.2} />
+          <span className="font-semibold text-sm">AI Support</span>
         </span>
         {hasUnread && (
           <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-red-500 border-2 border-white" />
